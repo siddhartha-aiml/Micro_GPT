@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Data & Model Artifacts (large binaries)
+data/raw/*.jsonl
+data/processed/*.jsonl
+data/tokenized/*.bin
+data/sessions.db
+checkpoints/
+eval_reports/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

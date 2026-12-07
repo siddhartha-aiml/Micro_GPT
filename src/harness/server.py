@@ -6,11 +6,14 @@ import argparse
 from contextlib import asynccontextmanager
 import json
 import os
+from pathlib import Path
 from typing import Any, Iterator
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+import torch
 import uvicorn
 
 from src.harness.context import DEFAULT_SCENES, VALID_MOODS, VALID_PERSONAS
@@ -67,6 +70,167 @@ def _format_sse(event_name: str, payload: dict[str, Any]) -> str:
     return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
+def _classify_tensor_group(name: str) -> str:
+    """Map a parameter name to one of the canonical architecture component groups."""
+    if name.startswith("tok_emb") or name.startswith("lm_head"):
+        return "Embeddings"
+    if ".attn." in name:
+        return "Attention"
+    if ".ffn." in name:
+        return "SwiGLU FFN"
+    if "norm" in name:
+        return "RMSNorm"
+    return "Other"
+
+
+def _load_optional_json(path: str | Path | None) -> dict[str, Any] | None:
+    if not path:
+        return None
+    p = Path(path)
+    if not p.exists():
+        return None
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def build_model_card(
+    engine: InferenceEngine,
+    eval_report_path: str | Path | None = None,
+    dataset_stats_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compute a complete Model Card & Weights inspection payload from `engine`."""
+    model = engine.model
+    cfg = model.config
+    info = engine.info()
+
+    unique_params = model.num_parameters(non_embedding=False)
+    tied_params = int(model.tok_emb.weight.numel()) if cfg.tie_embeddings else 0
+
+    component_order = ("Embeddings", "Attention", "SwiGLU FFN", "RMSNorm")
+    component_params: dict[str, int] = {c: 0 for c in component_order}
+    component_bytes: dict[str, int] = {c: 0 for c in component_order}
+    tensors: list[dict[str, Any]] = []
+    total_bytes = 0
+
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            group = _classify_tensor_group(name)
+            n_params = int(param.numel())
+            n_bytes = int(n_params * param.element_size())
+            total_bytes += n_bytes
+
+            component_params[group] = component_params.get(group, 0) + n_params
+            component_bytes[group] = component_bytes.get(group, 0) + n_bytes
+
+            t_f32 = param.detach().to(device="cpu", dtype=torch.float32)
+            mean_val = float(t_f32.mean().item())
+            std_val = float(t_f32.std(unbiased=False).item()) if n_params > 1 else 0.0
+            min_val = float(t_f32.min().item())
+            max_val = float(t_f32.max().item())
+            l2_val = float(torch.linalg.vector_norm(t_f32).item())
+
+            pct_total = (100.0 * n_params / unique_params) if unique_params > 0 else 0.0
+            tensors.append(
+                {
+                    "name": name,
+                    "group": group,
+                    "shape": list(param.shape),
+                    "dtype": str(param.dtype).replace("torch.", ""),
+                    "num_params": n_params,
+                    "pct_total": round(pct_total, 4),
+                    "size_kb": round(n_bytes / 1024.0, 2),
+                    "mean": round(mean_val, 6),
+                    "std": round(std_val, 6),
+                    "min": round(min_val, 6),
+                    "max": round(max_val, 6),
+                    "l2_norm": round(l2_val, 4),
+                }
+            )
+
+    by_component: list[dict[str, Any]] = []
+    for comp in list(component_order) + [
+        k for k in component_params if k not in component_order
+    ]:
+        c_params = component_params.get(comp, 0)
+        if c_params == 0 and comp not in component_order:
+            continue
+        c_bytes = component_bytes.get(comp, 0)
+        by_component.append(
+            {
+                "component": comp,
+                "params": c_params,
+                "pct_total": round(
+                    (100.0 * c_params / unique_params) if unique_params > 0 else 0.0, 2
+                ),
+                "memory_mb": round(c_bytes / (1024.0 * 1024.0), 4),
+            }
+        )
+
+    ckpt_size_mb: float | None = None
+    if engine.checkpoint_path:
+        ckpt_file = Path(engine.checkpoint_path)
+        if ckpt_file.exists():
+            ckpt_size_mb = round(ckpt_file.stat().st_size / (1024.0 * 1024.0), 2)
+
+    raw_eval = _load_optional_json(eval_report_path)
+    evaluation: dict[str, Any] | None = None
+    if raw_eval is not None:
+        evaluation = {
+            "run_id": raw_eval.get("run_id"),
+            "checkpoint": raw_eval.get("checkpoint"),
+            "stage": raw_eval.get("stage"),
+            "step": raw_eval.get("step"),
+            "model_params": raw_eval.get("model_params"),
+            "metrics": raw_eval.get("metrics", {}),
+            "samples_by_persona": raw_eval.get("samples_by_persona", {}),
+        }
+
+    dataset = _load_optional_json(dataset_stats_path)
+
+    return {
+        "model_name": "LecterMicroGPT (King Lecter of Asguard)",
+        "architecture": {
+            "n_layers": cfg.n_layers,
+            "n_heads": cfg.n_heads,
+            "n_kv_heads": cfg.n_kv_heads,
+            "head_dim": cfg.head_dim,
+            "d_model": cfg.d_model,
+            "d_ff": cfg.d_ff,
+            "vocab_size": cfg.vocab_size,
+            "max_seq_len": cfg.max_seq_len,
+            "dropout": cfg.dropout,
+            "rope_theta": cfg.rope_theta,
+            "rms_norm_eps": cfg.rms_norm_eps,
+            "norm_type": "RMSNorm",
+            "pos_encoding": "RoPE",
+            "ffn_type": "SwiGLU",
+            "weight_tying": bool(cfg.tie_embeddings),
+        },
+        "checkpoint": {
+            "path": engine.checkpoint_path,
+            "stage": info.get("stage", "unknown"),
+            "step": info.get("step", 0),
+            "tokens_seen": info.get("tokens_seen", 0),
+            "best_val_loss": info.get("best_val_loss"),
+            "tokenizer_sha256": info.get("tokenizer_sha256", ""),
+            "file_size_mb": ckpt_size_mb,
+            "device": info.get("device", "cpu"),
+        },
+        "parameter_summary": {
+            "total_params": unique_params,
+            "unique_params": unique_params,
+            "tied_params": tied_params,
+            "total_memory_mb": round(total_bytes / (1024.0 * 1024.0), 4),
+            "by_component": by_component,
+        },
+        "tensors": tensors,
+        "evaluation": evaluation,
+        "dataset": dataset,
+    }
+
+
 def create_app(
     engine: InferenceEngine | None = None,
     store: SessionStore | None = None,
@@ -74,6 +238,8 @@ def create_app(
     tokenizer_path: str | None = None,
     db_path: str | None = None,
     device: str | None = None,
+    eval_report_path: str | None = None,
+    dataset_stats_path: str | None = None,
 ) -> FastAPI:
     """Create and configure the Lecter FastAPI application."""
     ckpt = checkpoint_path or os.getenv(
@@ -84,6 +250,12 @@ def create_app(
     )
     db = db_path or os.getenv("LECTER_DB_PATH", "data/sessions.db")
     dev = device or os.getenv("LECTER_DEVICE", "auto")
+    eval_path = eval_report_path or os.getenv(
+        "LECTER_EVAL_REPORT", "eval_reports/eval_sft_tiny_best.json"
+    )
+    stats_path = dataset_stats_path or os.getenv(
+        "LECTER_DATASET_STATS", "data/tokenized/dataset_stats.json"
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -95,6 +267,12 @@ def create_app(
             )
         if getattr(app.state, "store", None) is None:
             app.state.store = SessionStore(db_path=db)
+        if getattr(app.state, "model_card_cache", None) is None:
+            app.state.model_card_cache = build_model_card(
+                app.state.engine,
+                eval_report_path=eval_path,
+                dataset_stats_path=stats_path,
+            )
         yield
 
     app = FastAPI(
@@ -102,8 +280,16 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
     )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.state.engine = engine
     app.state.store = store
+    app.state.model_card_cache = None
 
     def _get_engine(request: Request) -> InferenceEngine:
         eng = getattr(request.app.state, "engine", None)
@@ -121,6 +307,18 @@ def create_app(
     @app.get("/health")
     def health(request: Request) -> dict[str, Any]:
         return _get_engine(request).info()
+
+    @app.get("/model-card")
+    def model_card(request: Request) -> dict[str, Any]:
+        cached = getattr(request.app.state, "model_card_cache", None)
+        if cached is None:
+            cached = build_model_card(
+                _get_engine(request),
+                eval_report_path=eval_path,
+                dataset_stats_path=stats_path,
+            )
+            request.app.state.model_card_cache = cached
+        return cached
 
     @app.get("/sessions")
     def list_sessions(request: Request, limit: int = 50) -> dict[str, Any]:
@@ -251,7 +449,11 @@ def create_app(
             return StreamingResponse(
                 event_stream(),
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
             )
 
         reply, stats = eng.generate_reply(

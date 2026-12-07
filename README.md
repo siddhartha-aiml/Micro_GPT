@@ -79,19 +79,24 @@ podman machine list
 podman machine start
 ```
 
-### 1. Build & Deploy the API Server
+### 1. Build & Deploy the Web UI & API Server
 
 ```bash
 ./scripts/deploy_podman.sh
 ```
 
-This builds `localhost/lecter-micro-gpt:latest`, starts `lecter-api` on `http://127.0.0.1:8008` (mapping host port `${LECTER_PORT:-8008}` to container port `8000`, with a persistent volume `lecter_data` for `sessions.db`), and waits for `/health` to return HTTP 200. Set `LECTER_PORT=8000` if port `8000` is free on your host.
+This builds `localhost/lecter-micro-gpt:latest` (`lecter-api`) and `localhost/lecter-micro-gpt-ui:latest` (`lecter-ui`), starts:
+- **React + TypeScript Web UI** at `http://127.0.0.1:3008` (streaming Chat Chamber + full Model Card & Weights Inspector, configurable via `LECTER_UI_PORT=3008`, proxying `/api/` -> `lecter-api:8000` with unbuffered SSE).
+- **FastAPI / SSE API Server** at `http://127.0.0.1:8008` (mapping host port `${LECTER_PORT:-8008}` to container port `8000`, with a persistent volume `lecter_data` for `sessions.db`). Set `LECTER_PORT=8000` if port `8000` is free on your host.
 
-### 2. Verify Health & Chat via HTTP API
+### 2. Verify Health, Model Card & Chat via HTTP API
 
 ```bash
-# Check health
+# Check health & full Model Card (architecture, weights, eval metrics)
 curl -s http://127.0.0.1:8008/health | python3 -m json.tool
+curl -s http://127.0.0.1:8008/model-card | python3 -m json.tool
+# Also accessible through the UI proxy:
+curl -s http://127.0.0.1:3008/api/health | python3 -m json.tool
 
 # Create a session
 SESSION_ID=$(curl -s -X POST http://127.0.0.1:8008/sessions \

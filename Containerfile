@@ -26,11 +26,13 @@ RUN pip install --no-cache-dir \
     "rich>=13.7.0" \
     "httpx>=0.27.0"
 
-# Copy application source, configs, CLI entrypoint, and inference checkpoints
+# Copy application source, configs, CLI entrypoint, checkpoints, and model-card metadata
 COPY configs/ ./configs/
 COPY src/ ./src/
 COPY lecter_cli.py ./
 COPY checkpoints/ ./checkpoints/
+COPY eval_reports/ ./eval_reports/
+COPY data/tokenized/dataset_stats.json ./data/tokenized/dataset_stats.json
 
 RUN mkdir -p /app/data
 

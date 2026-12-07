@@ -13,10 +13,15 @@ __pycache__
 .mypy_cache
 .ruff_cache
 
-# Raw/processed/tokenized training data (not needed for inference)
+# Frontend build artifacts (node_modules never copied into image)
+frontend/node_modules
+frontend/dist
+
+# Raw/processed/tokenized training data (keep dataset_stats.json for /model-card)
 data/raw
 data/processed
-data/tokenized
+data/tokenized/*.bin
+data/tokenized/*.jsonl
 data/sessions.db
 data/sessions.db-*
 data/sessions
@@ -27,7 +32,6 @@ checkpoints/sft
 checkpoints/pretrain_*
 checkpoints/*_step_*.pt
 
-# Reports, tests, specs
-eval_reports
+# Tests and specs
 tests
 specs

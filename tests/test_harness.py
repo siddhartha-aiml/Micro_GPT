@@ -494,6 +494,71 @@ def test_server_endpoints_json_and_sse(dummy_runtime):
         assert client.get(f"/sessions/{sid}").status_code == 404
 
 
+def test_server_model_card_and_cors(dummy_runtime):
+    app = create_app(engine=dummy_runtime["engine"], store=dummy_runtime["store"])
+    with TestClient(app) as client:
+        # CORS headers on preflight & GET
+        cors_resp = client.options(
+            "/model-card",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert cors_resp.status_code == 200
+        assert cors_resp.headers.get("access-control-allow-origin") == "*"
+
+        resp = client.get("/model-card", headers={"Origin": "http://127.0.0.1:3008"})
+        assert resp.status_code == 200
+        assert resp.headers.get("access-control-allow-origin") == "*"
+        card = resp.json()
+
+        assert card["model_name"].startswith("LecterMicroGPT")
+        arch = card["architecture"]
+        assert arch["norm_type"] == "RMSNorm"
+        assert arch["pos_encoding"] == "RoPE"
+        assert arch["ffn_type"] == "SwiGLU"
+        assert arch["weight_tying"] is True
+        assert arch["n_layers"] == 2
+
+        ckpt = card["checkpoint"]
+        assert ckpt["stage"] == "sft"
+        assert ckpt["tokenizer_sha256"] == dummy_runtime["tokenizer"].sha256
+        assert ckpt["file_size_mb"] is not None
+
+        ps = card["parameter_summary"]
+        assert ps["total_params"] == ps["unique_params"]
+        assert ps["tied_params"] > 0
+        assert ps["total_memory_mb"] > 0
+        comp_names = [c["component"] for c in ps["by_component"]]
+        assert comp_names == ["Embeddings", "Attention", "SwiGLU FFN", "RMSNorm"]
+        assert sum(c["params"] for c in ps["by_component"]) == ps["unique_params"]
+
+        tensors = card["tensors"]
+        assert len(tensors) == len(list(dummy_runtime["engine"].model.named_parameters()))
+        required_tensor_keys = {
+            "name",
+            "group",
+            "shape",
+            "dtype",
+            "num_params",
+            "pct_total",
+            "size_kb",
+            "mean",
+            "std",
+            "min",
+            "max",
+            "l2_norm",
+        }
+        for t in tensors:
+            assert required_tensor_keys.issubset(t.keys())
+            assert t["num_params"] > 0
+
+        # Confirm cached on app.state
+        assert app.state.model_card_cache is not None
+        assert client.get("/model-card").json() == card
+
+
 # ---------------------------------------------------------------------------
 # 8. Real-checkpoint smoke test (runs when checkpoints/lecter_sft_best.pt exists)
 # ---------------------------------------------------------------------------

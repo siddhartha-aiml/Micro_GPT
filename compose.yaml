@@ -14,6 +14,8 @@ services:
       LECTER_DEVICE: cpu
     volumes:
       - ./checkpoints:/app/checkpoints:ro
+      - ./eval_reports:/app/eval_reports:ro
+      - ./data/tokenized/dataset_stats.json:/app/data/tokenized/dataset_stats.json:ro
       - lecter_data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
@@ -21,6 +23,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+    restart: unless-stopped
+
+  lecter-ui:
+    image: localhost/lecter-micro-gpt-ui:latest
+    container_name: lecter-ui
+    build:
+      context: .
+      dockerfile: Containerfile.ui
+    ports:
+      - "${LECTER_UI_PORT:-3008}:80"
+    depends_on:
+      lecter-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   lecter-cli:

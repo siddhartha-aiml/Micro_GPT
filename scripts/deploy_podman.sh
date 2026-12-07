@@ -32,6 +32,8 @@ if [[ ! -f "${PROJECT_DIR}/checkpoints/lecter_sft_best.pt" ]]; then
     exit 1
 fi
 
+mkdir -p "${PROJECT_DIR}/logs/training"
+
 echo "==> Building API container image (${API_IMAGE})..."
 podman build --format docker -t "${API_IMAGE}" -f "${PROJECT_DIR}/Containerfile" "${PROJECT_DIR}"
 

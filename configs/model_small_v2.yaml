@@ -1,0 +1,15 @@
+# Lecter Micro-GPT — Small v2 Tier (Option A, ~18.2M parameters)
+tier: small_v2
+vocab_size: 8192
+max_seq_len: 512
+n_layers: 8
+d_model: 384
+n_heads: 6
+n_kv_heads: 6
+head_dim: 64
+d_ff: 1024
+dropout: 0.10
+rope_theta: 10000.0
+norm_eps: 1.0e-6
+tie_embeddings: true
+pad_token_id: 0

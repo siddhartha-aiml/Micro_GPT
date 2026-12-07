@@ -1,56 +1,82 @@
 {
-  "tokenizer_path": "checkpoints/tokenizer/tokenizer.json",
-  "tokenizer_vocab_size": 4096,
-  "tokenizer_sha256": "1d561ce9f21747e54f0de7f5399de54b91a366048c6ee52e5e9adfebf17ef131",
+  "dry_run": false,
+  "tokenizer_path": "checkpoints/tokenizer_v2/tokenizer.json",
+  "tokenizer_vocab_size": 8192,
+  "tokenizer_sha256": "055cd00886850bf19c18353fb973861ac7871b996280ca08c330d96b27903d3f",
+  "dataset_mix": {
+    "pretrain_target_ratios": {
+      "wikipedia": 0.55,
+      "open_stories_and_dialogues": 0.25,
+      "lecter_asguard": 0.2
+    },
+    "sft_target_ratios": {
+      "lecter_6_personas": 0.7,
+      "open_conversational_qa": 0.3
+    },
+    "source_doc_counts": {
+      "wikipedia_docs": 60516,
+      "tinystories_docs": 20636,
+      "open_dialogues": 9000,
+      "lecter_train_upsampled_docs": 21946
+    }
+  },
   "pretrain_train": {
-    "total_tokens": 2588955,
-    "corpus_a_tokens": 1028886,
-    "corpus_b_tokens": 1560069,
-    "num_sequences": 9576
+    "total_tokens": 33034811,
+    "num_sequences": 107140
   },
   "pretrain_val": {
-    "total_tokens": 214774,
-    "corpus_a_tokens": 114305,
-    "corpus_b_tokens": 100469,
-    "num_sequences": 781
+    "total_tokens": 1672787,
+    "num_sequences": 5289
   },
   "sft_train": {
-    "num_conversations": 5791,
-    "total_tokens": 1560069,
-    "supervised_tokens": 752967,
+    "num_conversations": 8273,
+    "total_tokens": 2154521,
+    "supervised_tokens": 1067732,
     "persona_counts": {
-      "citizen": 927,
+      "citizen": 3409,
+      "courtesan": 927,
       "army_chief": 926,
-      "advisor": 927,
       "mistress": 1042,
-      "wife": 1042,
-      "courtesan": 927
+      "advisor": 927,
+      "wife": 1042
+    },
+    "source_counts": {
+      "open_qa": 2482,
+      "lecter": 5791
     }
   },
   "sft_val": {
-    "num_conversations": 361,
-    "total_tokens": 100469,
-    "supervised_tokens": 48457,
+    "num_conversations": 516,
+    "total_tokens": 136214,
+    "supervised_tokens": 67659,
     "persona_counts": {
-      "army_chief": 58,
       "mistress": 65,
+      "citizen": 213,
+      "army_chief": 58,
       "wife": 65,
-      "advisor": 57,
-      "citizen": 58,
-      "courtesan": 58
+      "courtesan": 58,
+      "advisor": 57
+    },
+    "source_counts": {
+      "lecter": 361,
+      "open_qa": 155
     }
   },
   "sft_test": {
-    "num_conversations": 360,
-    "total_tokens": 99868,
-    "supervised_tokens": 48121,
+    "num_conversations": 514,
+    "total_tokens": 131229,
+    "supervised_tokens": 64438,
     "persona_counts": {
-      "advisor": 58,
-      "courtesan": 57,
-      "mistress": 65,
       "army_chief": 58,
-      "citizen": 57,
-      "wife": 65
+      "citizen": 211,
+      "mistress": 65,
+      "wife": 65,
+      "advisor": 58,
+      "courtesan": 57
+    },
+    "source_counts": {
+      "lecter": 360,
+      "open_qa": 154
     }
   }
 }

@@ -11,11 +11,13 @@ services:
       LECTER_CHECKPOINT: /app/checkpoints/lecter_sft_best.pt
       LECTER_TOKENIZER: /app/checkpoints/tokenizer/tokenizer.json
       LECTER_DB_PATH: /app/data/sessions.db
+      LECTER_TRAINING_LOG_DIR: /app/logs/training
       LECTER_DEVICE: cpu
     volumes:
       - ./checkpoints:/app/checkpoints:ro
       - ./eval_reports:/app/eval_reports:ro
       - ./data/tokenized/dataset_stats.json:/app/data/tokenized/dataset_stats.json:ro
+      - ./logs:/app/logs:ro
       - lecter_data:/app/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]

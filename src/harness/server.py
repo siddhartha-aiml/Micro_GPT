@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
-from typing import Any, Iterator
+import time
+from typing import Any, AsyncIterator, Iterator
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -93,6 +95,74 @@ def _load_optional_json(path: str | Path | None) -> dict[str, Any] | None:
         return json.loads(p.read_text(encoding="utf-8"))
     except Exception:
         return None
+
+
+def _read_training_status(log_dir: Path) -> dict[str, Any]:
+    data = _load_optional_json(log_dir / "current_run.json")
+    if data is None:
+        return {"status": "idle", "message": "No active training run"}
+    return data
+
+
+def _read_jsonl_records(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    records: list[dict[str, Any]] = []
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    obj = json.loads(stripped)
+                    if isinstance(obj, dict):
+                        records.append(obj)
+                except json.JSONDecodeError:
+                    # Skip partial line currently being flushed by trainer
+                    continue
+    except OSError:
+        return []
+    return records
+
+
+def _read_jsonl_from_offset(
+    path: Path, offset: int
+) -> tuple[list[dict[str, Any]], int]:
+    """Read complete JSONL lines starting from byte `offset`, handling file truncation."""
+    if not path.exists():
+        return [], 0
+    try:
+        size = path.stat().st_size
+        if size < offset:
+            offset = 0
+        if size == offset:
+            return [], offset
+        records: list[dict[str, Any]] = []
+        with path.open("rb") as f:
+            f.seek(offset)
+            while True:
+                line_start = f.tell()
+                raw_line = f.readline()
+                if not raw_line:
+                    break
+                if not raw_line.endswith(b"\n"):
+                    # Incomplete line still being written; rewind and wait for next poll
+                    f.seek(line_start)
+                    break
+                stripped = raw_line.decode("utf-8", errors="replace").strip()
+                if not stripped:
+                    continue
+                try:
+                    obj = json.loads(stripped)
+                    if isinstance(obj, dict):
+                        records.append(obj)
+                except json.JSONDecodeError:
+                    continue
+            new_offset = f.tell()
+        return records, new_offset
+    except OSError:
+        return [], offset
 
 
 def build_model_card(
@@ -240,6 +310,7 @@ def create_app(
     device: str | None = None,
     eval_report_path: str | None = None,
     dataset_stats_path: str | None = None,
+    training_log_dir: str | Path | None = None,
 ) -> FastAPI:
     """Create and configure the Lecter FastAPI application."""
     ckpt = checkpoint_path or os.getenv(
@@ -255,6 +326,10 @@ def create_app(
     )
     stats_path = dataset_stats_path or os.getenv(
         "LECTER_DATASET_STATS", "data/tokenized/dataset_stats.json"
+    )
+    train_log_path = Path(
+        training_log_dir
+        or os.getenv("LECTER_TRAINING_LOG_DIR", "logs/training")
     )
 
     @asynccontextmanager
@@ -319,6 +394,120 @@ def create_app(
             )
             request.app.state.model_card_cache = cached
         return cached
+
+    # ------------------------------------------------------------------
+    # Frontier-Lab Live Training Telemetry Endpoints
+    # ------------------------------------------------------------------
+
+    @app.get("/training/status")
+    def training_status() -> dict[str, Any]:
+        return _read_training_status(train_log_path)
+
+    @app.get("/training/metrics")
+    def training_metrics(
+        since_step: int = 0, limit: int = 5000
+    ) -> dict[str, Any]:
+        all_records = _read_jsonl_records(train_log_path / "metrics.jsonl")
+        filtered = [
+            rec for rec in all_records if int(rec.get("step", 0)) > since_step
+        ]
+        if limit > 0 and len(filtered) > limit:
+            filtered = filtered[-limit:]
+        return {"metrics": filtered, "count": len(filtered)}
+
+    @app.get("/training/samples")
+    def training_samples(limit: int = 200) -> dict[str, Any]:
+        samples = _read_jsonl_records(train_log_path / "samples.jsonl")
+        if limit > 0 and len(samples) > limit:
+            samples = samples[-limit:]
+        return {"samples": samples}
+
+    @app.get("/training/stream")
+    async def training_stream(
+        request: Request,
+        since_step: int = 0,
+        poll_interval: float = 1.0,
+        once: bool = False,
+        max_polls: int | None = None,
+    ):
+        """Stream live training status, metrics, and sample probes over SSE."""
+        metrics_file = train_log_path / "metrics.jsonl"
+        samples_file = train_log_path / "samples.jsonl"
+        poll_sec = max(0.05, min(poll_interval, 10.0))
+
+        async def event_generator() -> AsyncIterator[str]:
+            last_status_raw = ""
+            metrics_offset = 0
+            samples_offset = 0
+            last_emit_ts = time.monotonic()
+
+            # Initial snapshot: status, recent metrics, recent samples
+            status_obj = _read_training_status(train_log_path)
+            last_status_raw = json.dumps(status_obj, sort_keys=True)
+            yield _format_sse("status", status_obj)
+
+            init_metrics, metrics_offset = _read_jsonl_from_offset(metrics_file, 0)
+            for rec in init_metrics:
+                if int(rec.get("step", 0)) > since_step:
+                    yield _format_sse("metric", rec)
+
+            init_samples, samples_offset = _read_jsonl_from_offset(samples_file, 0)
+            for rec in init_samples:
+                yield _format_sse("sample", rec)
+
+            last_emit_ts = time.monotonic()
+            if once:
+                return
+
+            polls = 0
+            while True:
+                if await request.is_disconnected():
+                    break
+                if max_polls is not None and polls >= max_polls:
+                    break
+
+                await asyncio.sleep(poll_sec)
+                polls += 1
+                emitted = False
+
+                cur_status = _read_training_status(train_log_path)
+                cur_status_raw = json.dumps(cur_status, sort_keys=True)
+                if cur_status_raw != last_status_raw:
+                    last_status_raw = cur_status_raw
+                    yield _format_sse("status", cur_status)
+                    emitted = True
+
+                new_metrics, metrics_offset = _read_jsonl_from_offset(
+                    metrics_file, metrics_offset
+                )
+                for rec in new_metrics:
+                    if int(rec.get("step", 0)) > since_step:
+                        yield _format_sse("metric", rec)
+                        emitted = True
+
+                new_samples, samples_offset = _read_jsonl_from_offset(
+                    samples_file, samples_offset
+                )
+                for rec in new_samples:
+                    yield _format_sse("sample", rec)
+                    emitted = True
+
+                now = time.monotonic()
+                if emitted:
+                    last_emit_ts = now
+                elif now - last_emit_ts >= 15.0:
+                    yield ": keepalive\n\n"
+                    last_emit_ts = now
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.get("/sessions")
     def list_sessions(request: Request, limit: int = 50) -> dict[str, Any]:

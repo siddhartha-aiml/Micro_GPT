@@ -7,9 +7,13 @@ import {
   SamplingParams,
   SessionState,
   SessionSummary,
+  TrainingMetricPoint,
+  TrainingRunStatus,
+  TrainingSampleEntry,
 } from './types';
 
-const API_BASE = '/api';
+export const API_BASE = '/api';
+export const TRAINING_STREAM_URL = `${API_BASE}/training/stream`;
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
@@ -40,6 +44,23 @@ export async function fetchHealth(): Promise<HealthInfo> {
 
 export async function fetchModelCard(): Promise<ModelCardResponse> {
   return requestJson<ModelCardResponse>('/model-card');
+}
+
+export async function fetchTrainingStatus(): Promise<TrainingRunStatus> {
+  return requestJson<TrainingRunStatus>('/training/status');
+}
+
+export async function fetchTrainingMetrics(
+  sinceStep = 0,
+  limit = 5000,
+): Promise<{ metrics: TrainingMetricPoint[]; count: number }> {
+  return requestJson<{ metrics: TrainingMetricPoint[]; count: number }>(
+    `/training/metrics?since_step=${sinceStep}&limit=${limit}`,
+  );
+}
+
+export async function fetchTrainingSamples(): Promise<{ samples: TrainingSampleEntry[] }> {
+  return requestJson<{ samples: TrainingSampleEntry[] }>('/training/samples');
 }
 
 export async function listSessions(limit = 50): Promise<SessionSummary[]> {

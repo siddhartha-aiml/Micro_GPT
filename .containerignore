@@ -22,16 +22,23 @@ data/raw
 data/processed
 data/tokenized/*.bin
 data/tokenized/*.jsonl
+data/tokenized_v2
 data/sessions.db
 data/sessions.db-*
 data/sessions
 
-# Intermediate training checkpoints (keep lecter_sft_best.pt + tokenizer/)
+# Intermediate & backup training checkpoints (keep promoted lecter_sft_best.pt + tokenizer/)
 checkpoints/pretrain
+checkpoints/pretrain_v2
 checkpoints/sft
+checkpoints/sft_v2
+checkpoints/tokenizer_v1
+checkpoints/tokenizer_v2
+checkpoints/lecter_sft_tiny_v1.pt
 checkpoints/pretrain_*
 checkpoints/*_step_*.pt
 
-# Tests and specs
+# Tests, logs, and specs
+logs
 tests
 specs

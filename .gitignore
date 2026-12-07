@@ -12,11 +12,14 @@ data/raw/*.jsonl
 data/processed/*.jsonl
 data/tokenized/*.bin
 data/tokenized/*.jsonl
+data/tokenized_v2/*.bin
+data/tokenized_v2/*.jsonl
 data/sessions.db
 data/sessions.db-*
 data/sessions/
 checkpoints/
 eval_reports/
+logs/
 
 # OS / Editor
 .DS_Store

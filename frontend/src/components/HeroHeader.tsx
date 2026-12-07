@@ -1,14 +1,36 @@
 import React from 'react';
-import { Crown, Cpu, MessageSquare, Layers, Wifi, WifiOff } from 'lucide-react';
-import { HealthInfo } from '../types';
+import { Activity, Crown, Cpu, MessageSquare, Layers, Wifi, WifiOff } from 'lucide-react';
+import { HealthInfo, TrainingStatusType } from '../types';
 
-export type ActiveTab = 'chat' | 'model-card';
+export type ActiveTab = 'chat' | 'model-card' | 'training';
 
 interface HeroHeaderProps {
   activeTab: ActiveTab;
   onTabChange: (tab: ActiveTab) => void;
   health: HealthInfo | null;
   apiOnline: boolean;
+  trainingStatus: TrainingStatusType;
+}
+
+function getTrainingBadge(status: TrainingStatusType): {
+  label: string;
+  cls: 'live' | 'done' | 'failed' | 'idle';
+} {
+  if (
+    status === 'pretrain' ||
+    status === 'sft' ||
+    status === 'preparing' ||
+    status === 'evaluating'
+  ) {
+    return { label: 'LIVE', cls: 'live' };
+  }
+  if (status === 'completed') {
+    return { label: 'DONE', cls: 'done' };
+  }
+  if (status === 'failed') {
+    return { label: 'FAIL', cls: 'failed' };
+  }
+  return { label: 'IDLE', cls: 'idle' };
 }
 
 export const HeroHeader: React.FC<HeroHeaderProps> = ({
@@ -16,9 +38,11 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
   onTabChange,
   health,
   apiOnline,
+  trainingStatus,
 }) => {
   const deviceLabel = health?.device ? String(health.device).toUpperCase() : null;
   const stageLabel = health?.stage ? String(health.stage).toUpperCase() : null;
+  const trainBadge = getTrainingBadge(trainingStatus);
 
   return (
     <header className="hero-banner">
@@ -61,8 +85,8 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
 
         <div className="hero-bottom-row">
           <p className="hero-tagline">
-            Custom 3.44M-parameter autoregressive transformer trained from scratch in PyTorch with
-            RoPE, SwiGLU, RMSNorm, and live KV-cached SSE streaming.
+            Custom autoregressive transformer trained from scratch in PyTorch with RoPE, SwiGLU,
+            RMSNorm, live KV-cached SSE streaming, and real-time frontier training telemetry.
           </p>
 
           <nav className="hero-tabs" aria-label="Primary Views">
@@ -81,6 +105,18 @@ export const HeroHeader: React.FC<HeroHeaderProps> = ({
             >
               <Layers size={16} />
               <span>Model Card &amp; Weights</span>
+            </button>
+            <button
+              type="button"
+              className={`hero-tab ${activeTab === 'training' ? 'active' : ''}`}
+              onClick={() => onTabChange('training')}
+            >
+              <Activity size={16} />
+              <span>Live Training Lab</span>
+              <span className={`tab-status-pill ${trainBadge.cls}`}>
+                <span className="tab-status-dot" />
+                {trainBadge.label}
+              </span>
             </button>
           </nav>
         </div>

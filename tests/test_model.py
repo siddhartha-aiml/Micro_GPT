@@ -207,3 +207,104 @@ def test_sft_assistant_only_masking() -> None:
         -100, -100,
     ]
     assert labels == expected
+
+
+def test_telemetry_logger_and_layer_diagnostics(tmp_path: Path) -> None:
+    """Verify TrainingTelemetryLogger files and exact layer update ratio math."""
+    import json
+
+    from src.training.telemetry import (
+        LayerUpdateTracker,
+        TrainingTelemetryLogger,
+        compute_layer_grad_norms,
+        compute_layer_weight_norms,
+        get_memory_allocated_mb,
+    )
+
+    torch.manual_seed(99)
+    cfg = _debug_config(vocab_size=64, max_seq_len=16, n_layers=2, d_model=32, d_ff=64, dropout=0.0)
+    model = LecterMicroGPT(cfg)
+    optimizer = model.configure_optimizers(weight_decay=0.01, lr=1e-2)
+    tracker = LayerUpdateTracker()
+
+    x = torch.randint(1, cfg.vocab_size, (2, 12))
+    y = torch.randint(1, cfg.vocab_size, (2, 12))
+
+    optimizer.zero_grad(set_to_none=True)
+    logits, _ = model(x)
+    loss = F.cross_entropy(logits.reshape(-1, cfg.vocab_size), y.reshape(-1))
+    loss.backward()
+
+    grad_norms = compute_layer_grad_norms(model)
+    assert set(grad_norms.keys()) == {"tok_emb", "block_0", "block_1", "norm_f"}
+    assert all(v > 0.0 for v in grad_norms.values())
+
+    tracker.snapshot(model)
+    optimizer.step()
+    update_ratios = tracker.compute_ratios(model)
+    weight_norms = compute_layer_weight_norms(model)
+
+    assert set(update_ratios.keys()) == {"tok_emb", "block_0", "block_1", "norm_f"}
+    assert all(0.0 < r < 1.0 for r in update_ratios.values())
+    assert all(w > 0.0 for w in weight_norms.values())
+
+    tel_dir = tmp_path / "telemetry"
+    logger = TrainingTelemetryLogger(
+        telemetry_dir=tel_dir,
+        run_id="unit_test_run",
+        stage="pretrain",
+        model_config=cfg.to_dict(),
+        train_config={"max_steps": 10, "lr": 1e-2},
+        dataset_mix={"train_tokens": 1000},
+        total_params=model.num_parameters(),
+        device="cpu",
+        max_steps=10,
+    )
+    rec = logger.log_metric(
+        step=1,
+        max_steps=10,
+        stage="pretrain",
+        elapsed_sec=0.5,
+        train_loss=float(loss.item()),
+        ema_loss=float(loss.item()),
+        val_loss=2.1,
+        lr=1e-2,
+        weight_decay=0.01,
+        grad_norm_pre_clip=1.5,
+        grad_norm_post_clip=1.0,
+        clip_triggered=True,
+        clip_rate_pct=100.0,
+        tokens_seen=24,
+        tokens_per_sec=48.0,
+        step_time_ms=500.0,
+        fwd_bwd_time_ms=420.0,
+        mem_allocated_mb=get_memory_allocated_mb(torch.device("cpu")),
+        max_logit=float(logits.detach().abs().max().item()),
+        logit_std=float(logits.detach().std().item()),
+        layer_grad_norms=grad_norms,
+        layer_weight_norms=weight_norms,
+        layer_update_ratios=update_ratios,
+        best_val_loss=2.1,
+    )
+    logger.log_samples(
+        step=1,
+        stage="pretrain",
+        probes=[{"persona_id": "wife", "scene": "royal_chambers", "mood": "tense", "prompt": "Hi", "response": "Hello"}],
+    )
+    logger.set_status("completed", best_val_loss=2.1)
+
+    run_state = json.loads((tel_dir / "current_run.json").read_text(encoding="utf-8"))
+    assert run_state["run_id"] == "unit_test_run"
+    assert run_state["status"] == "completed"
+    assert run_state["progress_pct"] == 100.0
+    assert run_state["best_val_loss"] == pytest.approx(2.1)
+
+    metric_lines = (tel_dir / "metrics.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(metric_lines) == 1
+    parsed_metric = json.loads(metric_lines[0])
+    assert parsed_metric["est_flops_total"] == pytest.approx(6.0 * model.num_parameters() * 24)
+    assert parsed_metric["layer_update_ratios"] == rec["layer_update_ratios"]
+
+    sample_lines = (tel_dir / "samples.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(sample_lines) == 1
+    assert json.loads(sample_lines[0])["probes"][0]["persona_id"] == "wife"

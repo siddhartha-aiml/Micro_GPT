@@ -559,6 +559,127 @@ def test_server_model_card_and_cors(dummy_runtime):
         assert client.get("/model-card").json() == card
 
 
+def test_server_training_telemetry_endpoints_and_sse(dummy_runtime, tmp_path: Path):
+    log_dir = tmp_path / "training_logs"
+    app = create_app(
+        engine=dummy_runtime["engine"],
+        store=dummy_runtime["store"],
+        training_log_dir=log_dir,
+    )
+    with TestClient(app) as client:
+        # 1. Idle state when log files do not exist yet
+        r_idle = client.get("/training/status")
+        assert r_idle.status_code == 200
+        assert r_idle.json()["status"] == "idle"
+        assert client.get("/training/metrics").json() == {"metrics": [], "count": 0}
+        assert client.get("/training/samples").json() == {"samples": []}
+
+        # 2. Populate current_run.json, metrics.jsonl, and samples.jsonl
+        log_dir.mkdir(parents=True, exist_ok=True)
+        run_status = {
+            "run_id": "pretrain_smoke_001",
+            "status": "pretrain",
+            "stage": "pretrain",
+            "current_step": 10,
+            "max_steps": 100,
+            "progress_pct": 10.0,
+            "tokens_seen": 81920,
+            "best_val_loss": 2.41,
+        }
+        (log_dir / "current_run.json").write_text(
+            json.dumps(run_status), encoding="utf-8"
+        )
+
+        metric_rows = [
+            {
+                "step": 5,
+                "max_steps": 100,
+                "stage": "pretrain",
+                "train_loss": 3.12,
+                "ema_loss": 3.12,
+                "val_loss": None,
+                "lr": 0.0003,
+                "grad_norm_pre_clip": 1.25,
+                "grad_norm_post_clip": 1.0,
+                "tokens_per_sec": 18500.0,
+                "max_logit": 9.4,
+                "logit_std": 2.1,
+                "layer_grad_norms": {"tok_emb": 0.4, "block_0": 0.6, "norm_f": 0.1},
+                "layer_weight_norms": {"tok_emb": 45.0, "block_0": 21.0, "norm_f": 13.8},
+                "layer_update_ratios": {"tok_emb": 0.0012, "block_0": 0.0021, "norm_f": 0.0005},
+            },
+            {
+                "step": 10,
+                "max_steps": 100,
+                "stage": "pretrain",
+                "train_loss": 2.55,
+                "ema_loss": 2.81,
+                "val_loss": 2.41,
+                "lr": 0.0006,
+                "grad_norm_pre_clip": 0.92,
+                "grad_norm_post_clip": 0.92,
+                "tokens_per_sec": 19200.0,
+                "max_logit": 10.1,
+                "logit_std": 2.3,
+                "layer_grad_norms": {"tok_emb": 0.35, "block_0": 0.55, "norm_f": 0.08},
+                "layer_weight_norms": {"tok_emb": 45.1, "block_0": 21.1, "norm_f": 13.8},
+                "layer_update_ratios": {"tok_emb": 0.0011, "block_0": 0.0019, "norm_f": 0.0004},
+            },
+        ]
+        (log_dir / "metrics.jsonl").write_text(
+            "\n".join(json.dumps(m) for m in metric_rows) + "\n", encoding="utf-8"
+        )
+
+        sample_row = {
+            "step": 10,
+            "stage": "pretrain",
+            "timestamp": "2026-12-07T12:45:00Z",
+            "probes": [
+                {
+                    "persona_id": "wife",
+                    "scene": "royal_chambers",
+                    "mood": "tense",
+                    "prompt": "You are late, Lecter.",
+                    "response": "The Frostmarch pass was iced over, Helena.",
+                }
+            ],
+        }
+        (log_dir / "samples.jsonl").write_text(
+            json.dumps(sample_row) + "\n", encoding="utf-8"
+        )
+
+        # 3. Verify REST endpoints
+        st = client.get("/training/status").json()
+        assert st["run_id"] == "pretrain_smoke_001"
+        assert st["status"] == "pretrain"
+
+        all_m = client.get("/training/metrics?since_step=0&limit=5000").json()
+        assert all_m["count"] == 2
+        assert [m["step"] for m in all_m["metrics"]] == [5, 10]
+
+        filtered_m = client.get("/training/metrics?since_step=5").json()
+        assert filtered_m["count"] == 1
+        assert filtered_m["metrics"][0]["step"] == 10
+
+        samp = client.get("/training/samples").json()
+        assert len(samp["samples"]) == 1
+        assert samp["samples"][0]["probes"][0]["persona_id"] == "wife"
+
+        # 4. Verify SSE /training/stream emits status, metric, and sample events
+        with client.stream(
+            "GET", "/training/stream?once=true"
+        ) as resp:
+            assert resp.status_code == 200
+            assert "text/event-stream" in resp.headers["content-type"]
+            assert resp.headers.get("x-accel-buffering") == "no"
+            assert resp.headers.get("cache-control") == "no-cache"
+            body = "".join(resp.iter_text())
+            assert "event: status" in body
+            assert "event: metric" in body
+            assert "event: sample" in body
+            assert "pretrain_smoke_001" in body
+
+
 # ---------------------------------------------------------------------------
 # 8. Real-checkpoint smoke test (runs when checkpoints/lecter_sft_best.pt exists)
 # ---------------------------------------------------------------------------

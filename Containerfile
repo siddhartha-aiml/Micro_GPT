@@ -36,6 +36,8 @@ COPY data/tokenized/dataset_stats.json ./data/tokenized/dataset_stats.json
 
 RUN mkdir -p /app/data
 
+ENV LECTER_TRAINING_LOG_DIR=/app/logs/training
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \

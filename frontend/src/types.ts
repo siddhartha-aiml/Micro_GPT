@@ -198,3 +198,80 @@ export interface ModelCardResponse {
   evaluation: EvaluationSummary | null;
   dataset: DatasetStats | null;
 }
+
+export type TrainingStatusType =
+  | 'idle'
+  | 'preparing'
+  | 'pretrain'
+  | 'sft'
+  | 'evaluating'
+  | 'completed'
+  | 'failed';
+
+export interface TrainingMetricPoint {
+  step: number;
+  max_steps?: number;
+  stage?: string;
+  timestamp?: string;
+  elapsed_sec?: number;
+  train_loss?: number | null;
+  ema_loss?: number | null;
+  val_loss?: number | null;
+  train_ppl?: number | null;
+  val_ppl?: number | null;
+  lr?: number | null;
+  weight_decay?: number | null;
+  grad_norm_pre_clip?: number | null;
+  grad_norm_post_clip?: number | null;
+  clip_triggered?: boolean;
+  clip_rate_pct?: number | null;
+  tokens_seen?: number | null;
+  tokens_per_sec?: number | null;
+  step_time_ms?: number | null;
+  fwd_bwd_time_ms?: number | null;
+  est_flops_total?: number | null;
+  est_tflops_per_sec?: number | null;
+  mem_allocated_mb?: number | null;
+  max_logit?: number | null;
+  logit_std?: number | null;
+  layer_grad_norms?: Record<string, number>;
+  layer_weight_norms?: Record<string, number>;
+  layer_update_ratios?: Record<string, number>;
+}
+
+export interface TrainingRunStatus {
+  run_id?: string | null;
+  status: TrainingStatusType;
+  stage?: string | null;
+  message?: string | null;
+  started_at?: string | null;
+  updated_at?: string | null;
+  model_config?: Record<string, unknown> | null;
+  train_config?: Record<string, unknown> | null;
+  dataset_mix?: Record<string, unknown> | null;
+  total_params?: number | null;
+  device?: string | null;
+  current_step?: number | null;
+  max_steps?: number | null;
+  progress_pct?: number | null;
+  eta_seconds?: number | null;
+  tokens_seen?: number | null;
+  best_val_loss?: number | null;
+  latest_metrics?: TrainingMetricPoint | null;
+}
+
+export interface TrainingSampleProbe {
+  persona_id: string;
+  scene?: string;
+  mood?: string;
+  prompt: string;
+  response: string;
+}
+
+export interface TrainingSampleEntry {
+  step: number;
+  stage?: string;
+  timestamp?: string;
+  probes: TrainingSampleProbe[];
+}
+

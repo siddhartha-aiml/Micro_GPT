@@ -1,0 +1,33 @@
+# Git & OS
+.git
+.gitignore
+.DS_Store
+
+# Python environments & caches
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Raw/processed/tokenized training data (not needed for inference)
+data/raw
+data/processed
+data/tokenized
+data/sessions.db
+data/sessions.db-*
+data/sessions
+
+# Intermediate training checkpoints (keep lecter_sft_best.pt + tokenizer/)
+checkpoints/pretrain
+checkpoints/sft
+checkpoints/pretrain_*
+checkpoints/*_step_*.pt
+
+# Reports, tests, specs
+eval_reports
+tests
+specs

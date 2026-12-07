@@ -1,0 +1,26 @@
+{
+  "corpus_a_stats": {
+    "total_in": 4206,
+    "kept": 4205,
+    "rejected_hygiene": 1
+  },
+  "corpus_b_stats": {
+    "total_in": 6512,
+    "kept": 6512
+  },
+  "splits": {
+    "corpus_a_train": 3785,
+    "corpus_a_val": 420,
+    "corpus_b_train": 5791,
+    "corpus_b_val": 361,
+    "corpus_b_test": 360
+  },
+  "persona_counts": {
+    "advisor": 1042,
+    "courtesan": 1042,
+    "mistress": 1172,
+    "army_chief": 1042,
+    "wife": 1172,
+    "citizen": 1042
+  }
+}

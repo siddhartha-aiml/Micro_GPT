@@ -1,0 +1,47 @@
+services:
+  lecter-api:
+    image: localhost/lecter-micro-gpt:latest
+    container_name: lecter-api
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "${LECTER_PORT:-8008}:8000"
+    environment:
+      LECTER_CHECKPOINT: /app/checkpoints/lecter_sft_best.pt
+      LECTER_TOKENIZER: /app/checkpoints/tokenizer/tokenizer.json
+      LECTER_DB_PATH: /app/data/sessions.db
+      LECTER_DEVICE: cpu
+    volumes:
+      - ./checkpoints:/app/checkpoints:ro
+      - lecter_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+  lecter-cli:
+    image: localhost/lecter-micro-gpt:latest
+    build:
+      context: .
+      dockerfile: Containerfile
+    profiles:
+      - cli
+    stdin_open: true
+    tty: true
+    environment:
+      LECTER_CHECKPOINT: /app/checkpoints/lecter_sft_best.pt
+      LECTER_TOKENIZER: /app/checkpoints/tokenizer/tokenizer.json
+      LECTER_DB_PATH: /app/data/sessions.db
+      LECTER_DEVICE: cpu
+      TERM: xterm-256color
+    volumes:
+      - ./checkpoints:/app/checkpoints:ro
+      - lecter_data:/app/data
+    entrypoint: ["python", "lecter_cli.py"]
+
+volumes:
+  lecter_data:

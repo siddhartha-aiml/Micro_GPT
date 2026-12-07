@@ -7,11 +7,14 @@ venv/
 *.egg-info/
 .pytest_cache/
 
-# Data & Model Artifacts (large binaries)
+# Data & Model Artifacts (large binaries & generated datasets)
 data/raw/*.jsonl
 data/processed/*.jsonl
 data/tokenized/*.bin
+data/tokenized/*.jsonl
 data/sessions.db
+data/sessions.db-*
+data/sessions/
 checkpoints/
 eval_reports/
 

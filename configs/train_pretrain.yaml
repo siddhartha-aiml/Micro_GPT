@@ -1,0 +1,26 @@
+# Stage 1: Base Causal LM Pretraining Configuration
+stage: pretrain
+model_config: configs/model_tiny.yaml
+tokenizer_path: checkpoints/tokenizer/tokenizer.json
+train_bin: data/tokenized/pretrain_train.bin
+val_bin: data/tokenized/pretrain_val.bin
+output_dir: checkpoints/pretrain
+
+# Optimization
+batch_size: 16
+grad_accum_steps: 2
+max_steps: 1200
+learning_rate: 8.0e-4
+min_lr: 8.0e-5
+warmup_ratio: 0.05
+weight_decay: 0.1
+betas: [0.9, 0.95]
+eps: 1.0e-8
+grad_clip: 1.0
+dropout: 0.10
+
+# Logging & checkpointing
+eval_interval: 100
+eval_batches: 30
+log_interval: 25
+seed: 42

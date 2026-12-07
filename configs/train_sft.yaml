@@ -1,0 +1,30 @@
+# Stage 2: Assistant-Masked Dialogue SFT Configuration
+stage: sft
+model_config: configs/model_tiny.yaml
+tokenizer_path: checkpoints/tokenizer/tokenizer.json
+init_checkpoint: checkpoints/pretrain/best.pt
+train_jsonl: data/tokenized/sft_train.jsonl
+val_jsonl: data/tokenized/sft_val.jsonl
+test_jsonl: data/tokenized/sft_test.jsonl
+output_dir: checkpoints/sft
+
+# Optimization
+batch_size: 8
+grad_accum_steps: 4
+epochs: 3
+max_steps: 800
+learning_rate: 2.0e-4
+min_lr: 2.0e-5
+warmup_ratio: 0.10
+weight_decay: 0.1
+betas: [0.9, 0.95]
+eps: 1.0e-8
+grad_clip: 1.0
+dropout: 0.15
+label_smoothing: 0.05
+
+# Early stopping & checkpointing
+eval_interval: 50
+early_stop_patience: 3
+log_interval: 20
+seed: 42

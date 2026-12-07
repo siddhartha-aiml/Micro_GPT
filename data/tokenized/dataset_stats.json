@@ -1,0 +1,56 @@
+{
+  "tokenizer_path": "checkpoints/tokenizer/tokenizer.json",
+  "tokenizer_vocab_size": 4096,
+  "tokenizer_sha256": "1d561ce9f21747e54f0de7f5399de54b91a366048c6ee52e5e9adfebf17ef131",
+  "pretrain_train": {
+    "total_tokens": 2588955,
+    "corpus_a_tokens": 1028886,
+    "corpus_b_tokens": 1560069,
+    "num_sequences": 9576
+  },
+  "pretrain_val": {
+    "total_tokens": 214774,
+    "corpus_a_tokens": 114305,
+    "corpus_b_tokens": 100469,
+    "num_sequences": 781
+  },
+  "sft_train": {
+    "num_conversations": 5791,
+    "total_tokens": 1560069,
+    "supervised_tokens": 752967,
+    "persona_counts": {
+      "citizen": 927,
+      "army_chief": 926,
+      "advisor": 927,
+      "mistress": 1042,
+      "wife": 1042,
+      "courtesan": 927
+    }
+  },
+  "sft_val": {
+    "num_conversations": 361,
+    "total_tokens": 100469,
+    "supervised_tokens": 48457,
+    "persona_counts": {
+      "army_chief": 58,
+      "mistress": 65,
+      "wife": 65,
+      "advisor": 57,
+      "citizen": 58,
+      "courtesan": 58
+    }
+  },
+  "sft_test": {
+    "num_conversations": 360,
+    "total_tokens": 99868,
+    "supervised_tokens": 48121,
+    "persona_counts": {
+      "advisor": 58,
+      "courtesan": 57,
+      "mistress": 65,
+      "army_chief": 58,
+      "citizen": 57,
+      "wife": 65
+    }
+  }
+}
